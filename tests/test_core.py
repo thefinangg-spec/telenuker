@@ -44,6 +44,21 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(updated["username"], "ada")
             db.close()
 
+    def test_database_returns_contacts_in_import_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = ContactDatabase(Path(tmp) / "contacts.sqlite3")
+            db.upsert(Contact(phone="+12025550129", consent=True, first_name="Fourth"))
+            db.upsert(Contact(phone="+12025550121", consent=True, first_name="First"))
+            db.upsert(Contact(phone="+12025550125", consent=True, first_name="Second"))
+            db.commit()
+
+            contacts = db.list_consented_contacts()
+            self.assertEqual(
+                [row["phone"] for row in contacts],
+                ["+12025550129", "+12025550121", "+12025550125"],
+            )
+            db.close()
+
     def test_csv_generator_normalizes_and_deduplicates(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "numbers.txt"
