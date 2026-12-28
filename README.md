@@ -68,12 +68,22 @@ After successful login, Telethon saves a local session at `data/telegram.session
 telenuker telegram status
 telenuker telegram me
 telenuker telegram logout
+telenuker telegram check-contacts
 ```
 
 - `login`: authorize your account and save a local session.
 - `status`: check whether the local session is authorized.
 - `me`: display your own Telegram profile.
 - `logout`: log out and revoke the local session.
+- `check-contacts`: resolve only the consented contacts already stored in the local database against Telegram. It uses a single updating terminal panel (rather than printing a new line for every contact), masks phone numbers in that panel, and saves a detailed CSV report to `exports/telegram-results.csv`.
+
+To choose a different report path:
+
+```powershell
+telenuker telegram check-contacts --output exports/my-telegram-check.csv
+```
+
+A successful resolution stores the returned Telegram ID and available profile fields in the local database. A `NOT_MATCHED` result means Telegram did not resolve that phone number; it is **not proof** that the person does not have a Telegram account. Privacy settings and Telegram-side restrictions can prevent resolution. Other API or network failures are reported as `INCONCLUSIVE`. The command does not send messages or invitations. The report contains full phone numbers, so keep it private.
 
 The API credentials must be set in the current PowerShell session whenever you run Telegram commands. To set them persistently for your Windows user, use Windows Environment Variables rather than putting secrets in the repository.
 
