@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from .contacts import read_contacts
 from .database import ContactDatabase
 from .testdata import generate
+from .telegram_client import (
+    TelegramConfigurationError,
+    run_login,
+    run_logout,
+    run_profile,
+    run_status,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,6 +33,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("count", help="show stored contact count")
 
+    tg = commands.add_parser("telegram", help="connect and manage your own Telegram account")
+    tg_commands = tg.add_subparsers(dest="telegram_command", required=True)
+    tg_commands.add_parser("login", help="authorize this app with your Telegram account")
+    tg_commands.add_parser("status", help="check whether a local Telegram session is authorized")
+    tg_commands.add_parser("me", help="show the profile of the connected Telegram account")
+    tg_commands.add_parser("logout", help="revoke and remove this local Telegram session")
+
     test = commands.add_parser("testdata", help="generate synthetic TEST- identifiers")
     test.add_argument("pattern", help="e.g. TEST-XXXX")
     test.add_argument("--count", type=int, default=20)
@@ -35,32 +50,49 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     args = build_parser().parse_args()
 
-    if args.command == "testdata":
-        try:
+    try:
+        if args.command == "telegram":
+            if args.telegram_command == "login":
+                profile = run_login()
+                print(f"Connected as {profile['first_name']} {profile['last_name']}".strip())
+                print(f"Telegram ID: {profile['id']}")
+                print(f"Username: @{profile['username']}" if profile["username"] else "Username: (not set)")
+            elif args.telegram_command == "status":
+                print("Authorized Telegram session." if run_status() else "Not connected. Run: telenuker telegram login")
+            elif args.telegram_command == "me":
+                profile = run_profile()
+                for key, value in profile.items():
+                    print(f"{key}: {value}")
+            elif args.telegram_command == "logout":
+                run_logout()
+                print("Telegram session logged out.")
+            return
+
+        if args.command == "testdata":
             total = generate(args.pattern, args.count, args.output)
             print(f"Wrote {total:,} synthetic identifiers to {args.output}")
-        except ValueError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            raise SystemExit(2)
-        return
+            return
 
-    db = ContactDatabase(args.db)
-    try:
-        if args.command == "init":
-            print(f"Database ready: {args.db}")
-        elif args.command == "import":
-            total = 0
-            for contact in read_contacts(args.csv_file):
-                db.upsert(contact)
-                total += 1
-            print(f"Imported/updated {total:,} consented contacts. Database total: {db.count():,}")
-        elif args.command == "export":
-            total = db.export_csv(args.output)
-            print(f"Exported {total:,} contacts to {args.output}")
-        elif args.command == "count":
-            print(f"{db.count():,} contacts")
-    finally:
-        db.close()
+        db = ContactDatabase(args.db)
+        try:
+            if args.command == "init":
+                print(f"Database ready: {args.db}")
+            elif args.command == "import":
+                total = 0
+                for contact in read_contacts(args.csv_file):
+                    db.upsert(contact)
+                    total += 1
+                print(f"Imported/updated {total:,} consented contacts. Database total: {db.count():,}")
+            elif args.command == "export":
+                total = db.export_csv(args.output)
+                print(f"Exported {total:,} contacts to {args.output}")
+            elif args.command == "count":
+                print(f"{db.count():,} contacts")
+        finally:
+            db.close()
+    except (ValueError, RuntimeError, TelegramConfigurationError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
 
 
 if __name__ == "__main__":
