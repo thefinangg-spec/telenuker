@@ -8,6 +8,7 @@ import sys
 
 from .contacts import read_contacts
 from .database import ContactDatabase
+from .csv_generator import generate_csv
 from .testdata import generate
 from .telegram_client import (
     TelegramConfigurationError,
@@ -40,6 +41,11 @@ def build_parser() -> argparse.ArgumentParser:
     tg_commands.add_parser("me", help="show the profile of the connected Telegram account")
     tg_commands.add_parser("logout", help="revoke and remove this local Telegram session")
 
+    csvgen = commands.add_parser("csvgen", help="build a Telenuker CSV from a supplied phone list")
+    csvgen.add_argument("input", help="TXT list (one international number per line) or CSV with a phone column")
+    csvgen.add_argument("--output", default="exports/contacts.csv")
+    csvgen.add_argument("--consent-confirmed", action="store_true", help="mark consent true only if every person explicitly agreed")
+
     test = commands.add_parser("testdata", help="generate synthetic TEST- identifiers")
     test.add_argument("pattern", help="e.g. TEST-XXXX")
     test.add_argument("--count", type=int, default=20)
@@ -66,6 +72,12 @@ def main() -> None:
             elif args.telegram_command == "logout":
                 run_logout()
                 print("Telegram session logged out.")
+            return
+
+        if args.command == "csvgen":
+            total = generate_csv(args.input, args.output, consent_confirmed=args.consent_confirmed)
+            consent_note = "consent=true" if args.consent_confirmed else "consent=false (not imported until consent is confirmed)"
+            print(f"Wrote {total:,} unique phone numbers to {args.output}; {consent_note}")
             return
 
         if args.command == "testdata":
