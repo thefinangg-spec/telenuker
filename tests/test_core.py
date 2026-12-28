@@ -5,6 +5,7 @@ from pathlib import Path
 from telenuker.contacts import Contact, normalize_phone
 from telenuker.database import ContactDatabase
 from telenuker.testdata import generate
+from telenuker.csv_generator import generate_csv
 
 
 class CoreTests(unittest.TestCase):
@@ -18,6 +19,24 @@ class CoreTests(unittest.TestCase):
             db.upsert(Contact(phone="+12025550123", consent=True, username="ada"))
             self.assertEqual(db.count(), 1)
             db.close()
+
+    def test_csv_generator_normalizes_and_deduplicates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "numbers.txt"
+            output = Path(tmp) / "contacts.csv"
+            source.write_text("+1 202-555-0123\\n+12025550123\\n", encoding="utf-8")
+            self.assertEqual(generate_csv(source, output), 1)
+            content = output.read_text(encoding="utf-8-sig")
+            self.assertIn("phone,consent,telegram_id,first_name,last_name,username", content)
+            self.assertIn("+12025550123,false", content)
+
+    def test_csv_generator_requires_explicit_consent_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "numbers.txt"
+            output = Path(tmp) / "contacts.csv"
+            source.write_text("+12025550123\\n", encoding="utf-8")
+            generate_csv(source, output, consent_confirmed=True)
+            self.assertIn("+12025550123,true", output.read_text(encoding="utf-8-sig"))
 
     def test_testdata_generator(self):
         with tempfile.TemporaryDirectory() as tmp:
