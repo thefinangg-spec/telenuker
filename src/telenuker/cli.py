@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 
 from .contacts import read_contacts
 from .database import ContactDatabase
 from .csv_generator import generate_csv
-from .testdata import generate
+from .listgen import generate as generate_list
 from .telegram_client import (
     TelegramConfigurationError,
     run_login,
@@ -46,10 +45,10 @@ def build_parser() -> argparse.ArgumentParser:
     csvgen.add_argument("--output", default="exports/contacts.csv")
     csvgen.add_argument("--consent-confirmed", action="store_true", help="mark consent true only if every person explicitly agreed")
 
-    test = commands.add_parser("testdata", help="generate synthetic TEST- identifiers")
-    test.add_argument("pattern", help="e.g. TEST-XXXX")
-    test.add_argument("--count", type=int, default=20)
-    test.add_argument("--output", default="data/test-identifiers.txt")
+    listgen = commands.add_parser("listgen", help="generate every combination for a synthetic TEST pattern")
+    listgen.add_argument("pattern", help="TEST-prefixed pattern ending in 1 to 6 x placeholders, e.g. TEST123xxx")
+    listgen.add_argument("--count", type=int, default=None, help="optional limit; by default every combination is generated")
+    listgen.add_argument("--output", default="data/test-identifiers.txt")
     return parser
 
 
@@ -80,8 +79,8 @@ def main() -> None:
             print(f"Wrote {total:,} unique phone numbers to {args.output}; {consent_note}")
             return
 
-        if args.command == "testdata":
-            total = generate(args.pattern, args.count, args.output)
+        if args.command == "listgen":
+            total = generate_list(args.pattern, args.output, count=args.count)
             print(f"Wrote {total:,} synthetic identifiers to {args.output}")
             return
 
