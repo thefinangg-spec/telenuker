@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+data/*
+!data/.gitkeep
+exports/*
+!exports/.gitkeep
+*.session
+*.session-journal
+*.db
+*.sqlite
+*.sqlite3
