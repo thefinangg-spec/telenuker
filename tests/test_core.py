@@ -24,7 +24,7 @@ class CoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "numbers.txt"
             output = Path(tmp) / "contacts.csv"
-            source.write_text("+1 202-555-0123\\n+12025550123\\n", encoding="utf-8")
+            source.write_text("+1 202-555-0123\n+12025550123\n", encoding="utf-8")
             self.assertEqual(generate_csv(source, output), 1)
             content = output.read_text(encoding="utf-8-sig")
             self.assertIn("phone,consent,telegram_id,first_name,last_name,username", content)
@@ -34,7 +34,7 @@ class CoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "numbers.txt"
             output = Path(tmp) / "contacts.csv"
-            source.write_text("+12025550123\\n", encoding="utf-8")
+            source.write_text("+12025550123\n", encoding="utf-8")
             generate_csv(source, output, consent_confirmed=True)
             self.assertIn("+12025550123,true", output.read_text(encoding="utf-8-sig"))
 
