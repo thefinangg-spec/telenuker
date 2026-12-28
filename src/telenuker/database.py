@@ -56,6 +56,32 @@ class ContactDatabase:
         """Persist pending contact changes to the SQLite database."""
         self.connection.commit()
 
+    def list_consented_contacts(self) -> list[sqlite3.Row]:
+        """Return only contacts whose consent flag is affirmative."""
+        return list(self.connection.execute(
+            "SELECT phone, telegram_id, first_name, last_name, username "
+            "FROM contacts WHERE consent = 1 ORDER BY phone"
+        ))
+
+    def update_telegram_match(
+        self,
+        phone: str,
+        telegram_id: str,
+        first_name: str,
+        last_name: str,
+        username: str,
+    ) -> None:
+        """Persist Telegram identity fields for a successfully resolved contact."""
+        self.connection.execute(
+            """
+            UPDATE contacts
+            SET telegram_id = ?, first_name = ?, last_name = ?, username = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE phone = ? AND consent = 1
+            """,
+            (telegram_id, first_name, last_name, username, phone),
+        )
+
     def count(self) -> int:
         return int(self.connection.execute("SELECT COUNT(*) FROM contacts").fetchone()[0])
 
