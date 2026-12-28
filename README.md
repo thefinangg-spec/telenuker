@@ -13,7 +13,7 @@ This application can authorize **your own Telegram account** using Telegram's of
 - Import an existing CSV of consented contacts.
 - Normalize and validate international phone numbers (E.164).
 - Store records locally in SQLite, deduplicate, and export to CSV.
-- Generate synthetic test identifiers.
+- Generate finite synthetic identifiers from TEST-prefixed patterns.
 
 ## Requirements
 
@@ -114,13 +114,26 @@ telenuker import exports/contacts.csv
 
 The generator also accepts an input CSV containing a `phone` column. It validates and normalizes numbers, removes duplicates, and leaves Telegram IDs and names blank. It does not generate arbitrary real phone-number ranges.
 
+## Generate synthetic identifier lists
+
+Use `listgen` with a TEST-prefixed pattern ending in one to six `x` placeholders. Each `x` represents one decimal digit. If `--count` is omitted, the command generates every combination. If supplied, it writes only the first N combinations.
+
+```powershell
+# All 1,000 combinations: TEST123000 through TEST123999
+telenuker listgen "TEST123xxx" --output data/TEST123xxx-list.txt
+
+# Only the first 25 combinations
+telenuker listgen "TEST123xxx" --count 25 --output data/TEST123xxx-first25.txt
+```
+
+Only TEST-prefixed synthetic identifiers are accepted; phone-number patterns are rejected. At most six placeholders and one million output rows are allowed per run.
+
 ## Other commands
 
 ```powershell
 telenuker import contacts.csv
 telenuker export exports/contacts.csv
 telenuker count
-telenuker testdata TEST-XXXX --count 20 --output data/test-identifiers.txt
 python -m unittest discover -s tests
 ```
 
