@@ -1,75 +1,105 @@
 # Telenuker
 
-A local, consent-based Telegram contact-list manager.
+A local Telegram account utility and consent-based contact-list manager.
 
-> This project does not enumerate arbitrary phone-number ranges, discover Telegram accounts by guessing numbers, or scrape Telegram identities. It processes contact records you are authorized to manage. Telegram identity fields are optional and must come from the contact themselves or another authorized source.
+This application can authorize **your own Telegram account** using Telegram's official client API credentials. It does not enumerate arbitrary phone-number ranges, discover accounts by guessing numbers, scrape identities, or automate unsolicited group additions.
 
 ## Features
 
+- Sign in to your own Telegram account with your Telegram API ID and API hash.
+- Keep the Telethon authorization session locally on your computer.
+- Check connection status and view your own account profile.
+- Log out and revoke the local authorization.
 - Import an existing CSV of consented contacts.
 - Normalize and validate international phone numbers (E.164).
-- Store records locally in SQLite.
-- Deduplicate by normalized phone number.
-- Track consent and optional Telegram details supplied by an authorized source.
-- Export records to CSV.
-- Generate **synthetic test identifiers** for testing the database and import pipeline. The test generator does not generate real phone numbers.
+- Store records locally in SQLite, deduplicate, and export to CSV.
+- Generate synthetic test identifiers.
 
-## Project layout
+## Requirements
 
-```
-telenuker/
-├── data/                 # Local database (created at runtime; not committed)
-├── docs/
-├── exports/              # CSV exports (created at runtime)
-├── src/
-│   └── telenuker/
-│       ├── __init__.py
-│       ├── cli.py
-│       ├── contacts.py
-│       ├── database.py
-│       └── testdata.py
-├── tests/
-├── .gitignore
-├── pyproject.toml
-└── README.md
-```
+- Windows, macOS, or Linux
+- Python 3.11+
+- Telegram API credentials from https://my.telegram.org
 
 ## Windows setup
 
 ```powershell
+git clone https://github.com/thefinangg-spec/telenuker.git
+cd telenuker
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -e .
+python -m pip install --upgrade pip
+pip install -e .
 telenuker init
 ```
 
-## CSV format
+If PowerShell blocks activation:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
+```
+
+## Connect your Telegram account
+
+1. Open https://my.telegram.org and sign in with your own Telegram phone number.
+2. Open **API development tools** and create an application if you have not already.
+3. Copy the numeric **api_id** and **api_hash**.
+4. In the same PowerShell window where you will run Telenuker, set them as environment variables:
+
+```powershell
+$env:TELEGRAM_API_ID = "YOUR_API_ID"
+$env:TELEGRAM_API_HASH = "YOUR_API_HASH"
+```
+
+5. Start the interactive login:
+
+```powershell
+telenuker telegram login
+```
+
+Enter your phone number in international format. Enter the login code Telegram sends you (it may arrive inside Telegram rather than by SMS). If two-step verification is enabled, enter its password when prompted.
+
+After successful login, Telethon saves a local session at `data/telegram.session`. Keep this file private: anyone who obtains it may be able to access your Telegram account. It is ignored by Git and must never be uploaded or shared. Do not enter your API hash or login code into source files, commits, screenshots, or chat messages.
+
+## Telegram commands
+
+```powershell
+telenuker telegram status
+telenuker telegram me
+telenuker telegram logout
+```
+
+- `login`: authorize your account and save a local session.
+- `status`: check whether the local session is authorized.
+- `me`: display your own Telegram profile.
+- `logout`: log out and revoke the local session.
+
+The API credentials must be set in the current PowerShell session whenever you run Telegram commands. To set them persistently for your Windows user, use Windows Environment Variables rather than putting secrets in the repository.
+
+## Contact CSV format
 
 Required columns: `phone`, `consent`.
 
 Optional columns: `telegram_id`, `first_name`, `last_name`, `username`.
-
-Example:
 
 ```csv
 phone,consent,telegram_id,first_name,last_name,username
 +4915112345678,true,123456789,Ada,Lovelace,ada_example
 ```
 
-Only import numbers for which you have permission to maintain the record. A missing Telegram ID is left blank; this tool does not attempt phone-number discovery.
+Only import contact records you are authorized to maintain. A missing Telegram ID is left blank; the app does not search for accounts by trying phone numbers.
 
-## Commands
+## Other commands
 
 ```powershell
-telenuker init
 telenuker import contacts.csv
 telenuker export exports/contacts.csv
 telenuker count
 telenuker testdata TEST-XXXX --count 20 --output data/test-identifiers.txt
+python -m unittest discover -s tests
 ```
 
-The test-data pattern accepts only the literal `TEST-` prefix followed by `X` placeholders, for example `TEST-XXXX`. It emits synthetic identifiers, never telephone numbers.
+## Data and security
 
-## Data handling
-
-The SQLite database is local to your machine. Back it up before making changes. Do not commit the database, contact CSVs, session files, or exports to Git.
+The SQLite database and Telegram session are local to your machine. Back them up securely. Never commit `.session` files, API hashes, login codes, contact CSVs, or exports. If a session file is exposed, revoke it from Telegram **Settings → Devices**.
