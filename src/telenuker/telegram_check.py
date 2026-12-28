@@ -293,6 +293,7 @@ def run_check_contacts(
             "inconclusive": 0,
             "rate_limited": 0,
             "paused": True,
+            "interrupted": True,
             "pause_seconds": 0,
             "output": output_path,
         }
