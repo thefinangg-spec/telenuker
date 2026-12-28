@@ -83,7 +83,7 @@ To choose a different report path:
 telenuker telegram check-contacts --output exports/my-telegram-check.csv
 ```
 
-A successful resolution stores the returned Telegram ID and available profile fields in the local database. A `NOT_MATCHED` result means Telegram did not resolve that phone number; it is **not proof** that the person does not have a Telegram account. Privacy settings and Telegram-side restrictions can prevent resolution. Other API or network failures are reported as `INCONCLUSIVE`. The command does not send messages or invitations. The report contains full phone numbers, so keep it private.
+A successful resolution stores the returned Telegram ID and available profile fields in the local database. Unresolved numbers are reported as `INCONCLUSIVE`, because Telegram intentionally returns the same `PHONE_NOT_OCCUPIED` error both when a number has no account and when the account's privacy settings prevent lookup. The command therefore never claims that an unresolved person has no Telegram account. It follows Telegram's documented limit of at most one phone-resolution request every three seconds, so checking 103 contacts takes at least about five minutes. The command does not add contacts, send messages, or send invitations. The report contains full phone numbers, so keep it private.
 
 The API credentials must be set in the current PowerShell session whenever you run Telegram commands. To set them persistently for your Windows user, use Windows Environment Variables rather than putting secrets in the repository.
 
@@ -98,7 +98,7 @@ phone,consent,telegram_id,first_name,last_name,username
 +4915112345678,true,123456789,Ada,Lovelace,ada_example
 ```
 
-Only import contact records you are authorized to maintain. A missing Telegram ID is left blank; the app does not search for accounts by trying phone numbers.
+Only import contact records you are authorized to maintain. A missing Telegram ID is left blank during CSV import; the separate `telegram check-contacts` command can resolve consented numbers using Telegram's `contacts.resolvePhone` API.
 
 ## Generate a Telenuker CSV
 
