@@ -20,6 +20,30 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(db.count(), 1)
             db.close()
 
+    def test_database_lists_consented_contacts_and_saves_telegram_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = ContactDatabase(Path(tmp) / "contacts.sqlite3")
+            db.upsert(Contact(phone="+12025550123", consent=True, first_name="Ada"))
+            db.commit()
+
+            contacts = db.list_consented_contacts()
+            self.assertEqual(len(contacts), 1)
+            self.assertEqual(contacts[0]["phone"], "+12025550123")
+
+            db.update_telegram_match(
+                phone="+12025550123",
+                telegram_id="123456",
+                first_name="Ada",
+                last_name="Lovelace",
+                username="ada",
+            )
+            db.commit()
+            updated = db.list_consented_contacts()[0]
+            self.assertEqual(updated["telegram_id"], "123456")
+            self.assertEqual(updated["last_name"], "Lovelace")
+            self.assertEqual(updated["username"], "ada")
+            db.close()
+
     def test_csv_generator_normalizes_and_deduplicates(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "numbers.txt"
