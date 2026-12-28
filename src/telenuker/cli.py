@@ -16,6 +16,7 @@ from .telegram_client import (
     run_profile,
     run_status,
 )
+from .telegram_check import run_check_contacts
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -39,6 +40,15 @@ def build_parser() -> argparse.ArgumentParser:
     tg_commands.add_parser("status", help="check whether a local Telegram session is authorized")
     tg_commands.add_parser("me", help="show the profile of the connected Telegram account")
     tg_commands.add_parser("logout", help="revoke and remove this local Telegram session")
+    check_contacts = tg_commands.add_parser(
+        "check-contacts",
+        help="check consented database contacts against Telegram",
+    )
+    check_contacts.add_argument(
+        "--output",
+        default="exports/telegram-results.csv",
+        help="CSV path for the local results report",
+    )
 
     csvgen = commands.add_parser("csvgen", help="build a Telenuker CSV from a supplied phone list")
     csvgen.add_argument("input", help="TXT list (one international number per line) or CSV with a phone column")
@@ -71,6 +81,16 @@ def main() -> None:
             elif args.telegram_command == "logout":
                 run_logout()
                 print("Telegram session logged out.")
+            elif args.telegram_command == "check-contacts":
+                summary = run_check_contacts(args.db, args.output)
+                print(
+                    "Finished: "
+                    f"{summary['matched']} matched, "
+                    f"{summary['not_matched']} not matched, "
+                    f"{summary['inconclusive']} inconclusive "
+                    f"out of {summary['total']}."
+                )
+                print(f"CSV report: {summary['output']}")
             return
 
         if args.command == "csvgen":
