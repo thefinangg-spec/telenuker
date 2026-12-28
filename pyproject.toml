@@ -4,11 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "telenuker"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local, consent-based Telegram contact-list manager"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["phonenumbers>=8.13.0"]
+dependencies = [
+    "phonenumbers>=8.13.0",
+    "telethon>=1.38.1,<2",
+]
 
 [project.scripts]
 telenuker = "telenuker.cli:main"
