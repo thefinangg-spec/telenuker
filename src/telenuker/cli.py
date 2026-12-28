@@ -93,6 +93,7 @@ def main() -> None:
                 for contact in read_contacts(args.csv_file):
                     db.upsert(contact)
                     total += 1
+                db.commit()
                 print(f"Imported/updated {total:,} consented contacts. Database total: {db.count():,}")
             elif args.command == "export":
                 total = db.export_csv(args.output)
