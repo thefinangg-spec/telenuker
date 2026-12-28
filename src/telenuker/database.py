@@ -60,7 +60,7 @@ class ContactDatabase:
         """Return only contacts whose consent flag is affirmative."""
         return list(self.connection.execute(
             "SELECT phone, telegram_id, first_name, last_name, username "
-            "FROM contacts WHERE consent = 1 ORDER BY phone"
+            "FROM contacts WHERE consent = 1 ORDER BY rowid"
         ))
 
     def update_telegram_match(
