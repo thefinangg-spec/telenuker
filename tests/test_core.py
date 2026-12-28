@@ -4,7 +4,7 @@ from pathlib import Path
 
 from telenuker.contacts import Contact, normalize_phone
 from telenuker.database import ContactDatabase
-from telenuker.testdata import generate
+from telenuker.listgen import generate
 from telenuker.csv_generator import generate_csv
 
 
@@ -24,7 +24,7 @@ class CoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "numbers.txt"
             output = Path(tmp) / "contacts.csv"
-            source.write_text("+1 202-555-0123\n+12025550123\n", encoding="utf-8")
+            source.write_text("+1 202-555-0123\\n+12025550123\\n", encoding="utf-8")
             self.assertEqual(generate_csv(source, output), 1)
             content = output.read_text(encoding="utf-8-sig")
             self.assertIn("phone,consent,telegram_id,first_name,last_name,username", content)
@@ -34,21 +34,30 @@ class CoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "numbers.txt"
             output = Path(tmp) / "contacts.csv"
-            source.write_text("+12025550123\n", encoding="utf-8")
+            source.write_text("+12025550123\\n", encoding="utf-8")
             generate_csv(source, output, consent_confirmed=True)
             self.assertIn("+12025550123,true", output.read_text(encoding="utf-8-sig"))
 
-    def test_testdata_generator(self):
+    def test_listgen_expands_all_combinations_by_default(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "ids.txt"
-            self.assertEqual(generate("TEST-XXX", 3, output), 3)
-            self.assertEqual(output.read_text().splitlines(),
-                             ["TEST-000", "TEST-001", "TEST-002"])
+            self.assertEqual(generate("TEST123xxx", output), 1000)
+            lines = output.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1000)
+            self.assertEqual(lines[:3], ["TEST123000", "TEST123001", "TEST123002"])
+            self.assertEqual(lines[-1], "TEST123999")
 
-    def test_testdata_rejects_phone_patterns(self):
+    def test_listgen_count_limits_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "ids.txt"
+            self.assertEqual(generate("TEST12xx", output, count=3), 3)
+            self.assertEqual(output.read_text(encoding="utf-8").splitlines(),
+                             ["TEST1200", "TEST1201", "TEST1202"])
+
+    def test_listgen_rejects_non_test_patterns(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError):
-                generate("+9891XXXXXXX", 10, Path(tmp) / "out.txt")
+                generate("+9891xxxxxxx", Path(tmp) / "out.txt")
 
 
 if __name__ == "__main__":
