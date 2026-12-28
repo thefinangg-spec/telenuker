@@ -52,6 +52,10 @@ class ContactDatabase:
              contact.last_name, contact.username),
         )
 
+    def commit(self) -> None:
+        """Persist pending contact changes to the SQLite database."""
+        self.connection.commit()
+
     def count(self) -> int:
         return int(self.connection.execute("SELECT COUNT(*) FROM contacts").fetchone()[0])
 
