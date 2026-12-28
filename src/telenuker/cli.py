@@ -86,7 +86,6 @@ def main() -> None:
                 print(
                     "Finished: "
                     f"{summary['matched']} matched, "
-                    f"{summary['not_matched']} not matched, "
                     f"{summary['inconclusive']} inconclusive "
                     f"out of {summary['total']}."
                 )
