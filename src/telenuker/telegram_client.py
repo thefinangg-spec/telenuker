@@ -31,7 +31,7 @@ def _credentials() -> tuple[int, str]:
         api_id = int(raw_id)
     except ValueError as exc:
         raise TelegramConfigurationError("TELEGRAM_API_ID must be an integer.") from exc
-    if api_id <= 0 or len(api_hash) <  veinte:
+    if api_id <= 0 or len(api_hash) != 32:
         raise TelegramConfigurationError("Telegram API credentials appear invalid.")
     return api_id, api_hash
 
