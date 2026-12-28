@@ -90,6 +90,30 @@ phone,consent,telegram_id,first_name,last_name,username
 
 Only import contact records you are authorized to maintain. A missing Telegram ID is left blank; the app does not search for accounts by trying phone numbers.
 
+## Generate a Telenuker CSV
+
+Create a text file with one international phone number (E.164 format) per line:
+
+```text
++4915112345678
++447700900123
+```
+
+Generate a compatible CSV:
+
+```powershell
+telenuker csvgen numbers.txt --output exports/contacts.csv
+```
+
+By default, generated rows have `consent=false`. The normal importer intentionally skips those rows. Only if every person has explicitly agreed to be included, you can mark the rows as consented:
+
+```powershell
+telenuker csvgen numbers.txt --output exports/contacts.csv --consent-confirmed
+telenuker import exports/contacts.csv
+```
+
+The generator also accepts an input CSV containing a `phone` column. It validates and normalizes numbers, removes duplicates, and leaves Telegram IDs and names blank. It does not generate arbitrary real phone-number ranges.
+
 ## Other commands
 
 ```powershell
