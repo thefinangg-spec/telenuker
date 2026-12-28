@@ -12,10 +12,14 @@ from rich.live import Live
 from rich.panel import Panel
 from rich.text import Text
 from telethon.errors import FloodWaitError, PhoneNotOccupiedError
+from telethon.tl.functions.contacts import ResolvePhoneRequest
 from telethon.tl.types import User
 
 from .database import ContactDatabase
 from .telegram_client import TelegramAccount
+
+# Telegram documents a maximum of one contacts.resolvePhone call every 3 seconds.
+_RESOLVE_INTERVAL = 3.05
 
 
 def _mask_phone(phone: str) -> str:
@@ -32,7 +36,6 @@ def _panel(
     state: str,
     detail: str,
     matched: int,
-    not_matched: int,
     inconclusive: int,
 ) -> Panel:
     percent = int(index * 100 / total) if total else 0
@@ -42,8 +45,8 @@ def _panel(
         Text(f"Status     {state}", style="bold"),
         Text(f"Details    {detail or 'Waiting…'}"),
         Text(""),
-        Text(f"Matched: {matched}    Not matched: {not_matched}    Inconclusive: {inconclusive}"),
-        Text("Ctrl+C to stop; completed matches are saved to the local database.", style="dim"),
+        Text(f"Matched: {matched}    Inconclusive: {inconclusive}"),
+        Text("Ctrl+C to stop; completed results are saved locally.", style="dim"),
     ]
     return Panel(Group(*lines), title="Telenuker · Telegram contact check", border_style="cyan")
 
@@ -67,7 +70,9 @@ async def _check_contacts(db_path: str, output_path: str) -> dict[str, Any]:
     console = Console()
     live_enabled = console.is_terminal
     results: list[dict[str, str]] = []
-    matched = not_matched = inconclusive = 0
+    matched = inconclusive = 0
+    last_request_at = 0.0
+    loop = asyncio.get_running_loop()
 
     try:
         contacts = db.list_consented_contacts()
@@ -80,7 +85,7 @@ async def _check_contacts(db_path: str, output_path: str) -> dict[str, Any]:
             raise RuntimeError("No authorized Telegram session. Run: telenuker telegram login")
 
         live = Live(
-            _panel(0, total, "", "Starting", "Telegram session authorized", 0, 0, 0),
+            _panel(0, total, "", "Starting", "Telegram session authorized", 0, 0),
             console=console,
             refresh_per_second=8,
             transient=False,
@@ -94,18 +99,53 @@ async def _check_contacts(db_path: str, output_path: str) -> dict[str, Any]:
         try:
             for index, contact in enumerate(contacts, start=1):
                 phone = str(contact["phone"])
+                saved_name = " ".join(
+                    part for part in [contact["first_name"], contact["last_name"]] if part
+                ).strip()
+                if not saved_name and contact["username"]:
+                    saved_name = f"@{contact['username']}"
+
                 state = "Checking"
-                detail = "Resolving with Telegram…"
+                detail = "Resolving with Telegram"
+                if saved_name:
+                    detail += f" · saved as {saved_name}"
 
                 if live_enabled:
                     live.update(_panel(index - 1, total, phone, state, detail,
-                                        matched, not_matched, inconclusive))
+                                        matched, inconclusive))
 
                 while True:
+                    # Telegram requires at least three seconds between resolvePhone calls.
+                    wait = _RESOLVE_INTERVAL - (loop.time() - last_request_at)
+                    if last_request_at and wait > 0:
+                        state = "RATE LIMIT WAIT"
+                        detail = f"Waiting {wait:.1f}s to respect Telegram's lookup limit."
+                        if live_enabled:
+                            live.update(_panel(index - 1, total, phone, state, detail,
+                                                matched, inconclusive))
+                        await asyncio.sleep(wait)
+
+                    last_request_at = loop.time()
                     try:
-                        entity = await account.client.get_entity(phone)
-                        if not isinstance(entity, User):
-                            raise RuntimeError("Telegram returned a non-user entity.")
+                        resolved = await account.client(ResolvePhoneRequest(phone=phone))
+                        entity = next(
+                            (user for user in resolved.users if isinstance(user, User)),
+                            None,
+                        )
+                        if entity is None:
+                            inconclusive += 1
+                            state = "INCONCLUSIVE"
+                            detail = "Telegram returned no user details for this number."
+                            record = {
+                                "phone": phone,
+                                "status": "INCONCLUSIVE",
+                                "telegram_id": "",
+                                "first_name": "",
+                                "last_name": "",
+                                "username": "",
+                                "detail": detail,
+                            }
+                            break
 
                         record = {
                             "phone": phone,
@@ -134,12 +174,14 @@ async def _check_contacts(db_path: str, output_path: str) -> dict[str, Any]:
                         break
 
                     except PhoneNotOccupiedError:
-                        not_matched += 1
-                        state = "NOT MATCHED"
-                        detail = "Telegram did not resolve this number; this does not prove no account exists."
+                        # Telegram deliberately uses this same error when phone lookup
+                        # is blocked by the target user's privacy settings.
+                        inconclusive += 1
+                        state = "INCONCLUSIVE"
+                        detail = "Not resolved: number may be unregistered OR hidden by privacy settings."
                         record = {
                             "phone": phone,
-                            "status": "NOT_MATCHED",
+                            "status": "INCONCLUSIVE",
                             "telegram_id": "",
                             "first_name": "",
                             "last_name": "",
@@ -153,7 +195,7 @@ async def _check_contacts(db_path: str, output_path: str) -> dict[str, Any]:
                         detail = f"Telegram requested a {exc.seconds}s wait; retrying this contact."
                         if live_enabled:
                             live.update(_panel(index - 1, total, phone, state, detail,
-                                                matched, not_matched, inconclusive))
+                                                matched, inconclusive))
                         await asyncio.sleep(exc.seconds + 1)
 
                     except Exception as exc:
@@ -172,21 +214,22 @@ async def _check_contacts(db_path: str, output_path: str) -> dict[str, Any]:
                         break
 
                 results.append(record)
+                # Keep a usable partial report if the user interrupts the run.
+                _write_results(output_path, results)
                 if live_enabled:
                     live.update(_panel(index, total, phone, state, detail,
-                                        matched, not_matched, inconclusive))
+                                        matched, inconclusive))
 
-            _write_results(output_path, results)
             if live_enabled:
                 live.update(_panel(
                     total, total, "", "COMPLETE",
                     f"Results saved to {output_path}",
-                    matched, not_matched, inconclusive,
+                    matched, inconclusive,
                 ))
             else:
                 console.print(
                     f"Checked {total} contacts: {matched} matched, "
-                    f"{not_matched} not matched, {inconclusive} inconclusive."
+                    f"{inconclusive} inconclusive."
                 )
                 console.print(f"Results saved to {output_path}")
         finally:
@@ -196,7 +239,6 @@ async def _check_contacts(db_path: str, output_path: str) -> dict[str, Any]:
         return {
             "total": total,
             "matched": matched,
-            "not_matched": not_matched,
             "inconclusive": inconclusive,
             "output": output_path,
         }
