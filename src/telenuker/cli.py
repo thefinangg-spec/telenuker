@@ -83,12 +83,21 @@ def main() -> None:
                 print("Telegram session logged out.")
             elif args.telegram_command == "check-contacts":
                 summary = run_check_contacts(args.db, args.output)
-                print(
-                    "Finished: "
-                    f"{summary['matched']} matched, "
-                    f"{summary['inconclusive']} inconclusive "
-                    f"out of {summary['total']}."
-                )
+                if summary.get("interrupted"):
+                    print(f"Interrupted. Partial CSV report: {summary['output']}")
+                else:
+                    status = "Paused by Telegram rate limit" if summary["paused"] else "Finished"
+                    print(
+                        f"{status}: {summary['processed']}/{summary['total']} processed; "
+                        f"{summary['matched']} matched, "
+                        f"{summary['inconclusive']} inconclusive, "
+                        f"{summary['rate_limited']} rate limited."
+                    )
+                    if summary["paused"]:
+                        print(
+                            f"Telegram cooldown: {summary['pause_seconds']} seconds. "
+                            "Do not rerun until it expires."
+                        )
                 print(f"CSV report: {summary['output']}")
             return
 
