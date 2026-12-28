@@ -18,7 +18,7 @@ from telethon.tl.types import User
 from .database import ContactDatabase
 from .telegram_client import TelegramAccount
 
-# Telegram documents a maximum of one contacts.resolvePhone call every 3 seconds.
+# Telegram documents no more than one contacts.resolvePhone call every 3 seconds.
 _RESOLVE_INTERVAL = 3.05
 
 
@@ -37,16 +37,19 @@ def _panel(
     detail: str,
     matched: int,
     inconclusive: int,
+    rate_limited: int,
 ) -> Panel:
-    percent = int(index * 100 / total) if total else 0
+    percent = round(index * 100 / total) if total else 0
     lines = [
         Text(f"Progress   {index}/{total} ({percent}%)", style="bold cyan"),
         Text(f"Contact    {_mask_phone(phone) if phone else '—'}"),
         Text(f"Status     {state}", style="bold"),
         Text(f"Details    {detail or 'Waiting…'}"),
         Text(""),
-        Text(f"Matched: {matched}    Inconclusive: {inconclusive}"),
-        Text("Ctrl+C to stop; completed results are saved locally.", style="dim"),
+        Text(
+            f"Matched: {matched}    Inconclusive: {inconclusive}    Rate limited: {rate_limited}"
+        ),
+        Text("Completed results are saved locally after each contact.", style="dim"),
     ]
     return Panel(Group(*lines), title="Telenuker · Telegram contact check", border_style="cyan")
 
@@ -70,11 +73,14 @@ async def _check_contacts(db_path: str, output_path: str) -> dict[str, Any]:
     console = Console()
     live_enabled = console.is_terminal
     results: list[dict[str, str]] = []
-    matched = inconclusive = 0
+    matched = inconclusive = rate_limited = 0
     last_request_at = 0.0
     loop = asyncio.get_running_loop()
+    paused = False
+    pause_seconds = 0
 
     try:
+        # Preserve the order in which records were first inserted/imported.
         contacts = db.list_consented_contacts()
         total = len(contacts)
         if not total:
@@ -85,7 +91,7 @@ async def _check_contacts(db_path: str, output_path: str) -> dict[str, Any]:
             raise RuntimeError("No authorized Telegram session. Run: telenuker telegram login")
 
         live = Live(
-            _panel(0, total, "", "Starting", "Telegram session authorized", 0, 0),
+            _panel(0, total, "", "Starting", "Telegram session authorized", 0, 0, 0),
             console=console,
             refresh_per_second=8,
             transient=False,
@@ -105,48 +111,45 @@ async def _check_contacts(db_path: str, output_path: str) -> dict[str, Any]:
                 if not saved_name and contact["username"]:
                     saved_name = f"@{contact['username']}"
 
-                state = "Checking"
-                detail = "Resolving with Telegram"
+                state = "CHECKING"
+                detail = "Resolving this number with Telegram"
                 if saved_name:
                     detail += f" · saved as {saved_name}"
 
                 if live_enabled:
-                    live.update(_panel(index - 1, total, phone, state, detail,
-                                        matched, inconclusive))
+                    live.update(_panel(index, total, phone, state, detail,
+                                        matched, inconclusive, rate_limited))
 
-                while True:
-                    # Telegram requires at least three seconds between resolvePhone calls.
-                    wait = _RESOLVE_INTERVAL - (loop.time() - last_request_at)
-                    if last_request_at and wait > 0:
-                        state = "RATE LIMIT WAIT"
-                        detail = f"Waiting {wait:.1f}s to respect Telegram's lookup limit."
-                        if live_enabled:
-                            live.update(_panel(index - 1, total, phone, state, detail,
-                                                matched, inconclusive))
-                        await asyncio.sleep(wait)
+                wait = _RESOLVE_INTERVAL - (loop.time() - last_request_at)
+                if last_request_at and wait > 0:
+                    state = "WAITING"
+                    detail = f"Local pacing: {wait:.1f}s before the next Telegram request."
+                    if live_enabled:
+                        live.update(_panel(index, total, phone, state, detail,
+                                            matched, inconclusive, rate_limited))
+                    await asyncio.sleep(wait)
 
-                    last_request_at = loop.time()
-                    try:
-                        resolved = await account.client(ResolvePhoneRequest(phone=phone))
-                        entity = next(
-                            (user for user in resolved.users if isinstance(user, User)),
-                            None,
-                        )
-                        if entity is None:
-                            inconclusive += 1
-                            state = "INCONCLUSIVE"
-                            detail = "Telegram returned no user details for this number."
-                            record = {
-                                "phone": phone,
-                                "status": "INCONCLUSIVE",
-                                "telegram_id": "",
-                                "first_name": "",
-                                "last_name": "",
-                                "username": "",
-                                "detail": detail,
-                            }
-                            break
-
+                last_request_at = loop.time()
+                try:
+                    resolved = await account.client(ResolvePhoneRequest(phone=phone))
+                    entity = next(
+                        (user for user in resolved.users if isinstance(user, User)),
+                        None,
+                    )
+                    if entity is None:
+                        inconclusive += 1
+                        state = "INCONCLUSIVE"
+                        detail = "Telegram returned no user details for this number."
+                        record = {
+                            "phone": phone,
+                            "status": "INCONCLUSIVE",
+                            "telegram_id": "",
+                            "first_name": "",
+                            "last_name": "",
+                            "username": "",
+                            "detail": detail,
+                        }
+                    else:
                         record = {
                             "phone": phone,
                             "status": "MATCHED",
@@ -171,75 +174,102 @@ async def _check_contacts(db_path: str, output_path: str) -> dict[str, Any]:
                         if record["username"]:
                             detail += f" · @{record['username']}"
                         state = "MATCHED"
-                        break
 
-                    except PhoneNotOccupiedError:
-                        # Telegram deliberately uses this same error when phone lookup
-                        # is blocked by the target user's privacy settings.
-                        inconclusive += 1
-                        state = "INCONCLUSIVE"
-                        detail = "Not resolved: number may be unregistered OR hidden by privacy settings."
-                        record = {
-                            "phone": phone,
-                            "status": "INCONCLUSIVE",
-                            "telegram_id": "",
-                            "first_name": "",
-                            "last_name": "",
-                            "username": "",
-                            "detail": detail,
-                        }
-                        break
+                except PhoneNotOccupiedError:
+                    # Telegram uses this both for unregistered numbers and privacy-hidden users.
+                    inconclusive += 1
+                    state = "INCONCLUSIVE"
+                    detail = "Not resolved: may be unregistered OR hidden by phone-lookup privacy."
+                    record = {
+                        "phone": phone,
+                        "status": "INCONCLUSIVE",
+                        "telegram_id": "",
+                        "first_name": "",
+                        "last_name": "",
+                        "username": "",
+                        "detail": detail,
+                    }
 
-                    except FloodWaitError as exc:
-                        state = "RATE LIMITED"
-                        detail = f"Telegram requested a {exc.seconds}s wait; retrying this contact."
-                        if live_enabled:
-                            live.update(_panel(index - 1, total, phone, state, detail,
-                                                matched, inconclusive))
-                        await asyncio.sleep(exc.seconds + 1)
+                except FloodWaitError as exc:
+                    # Never sleep for a server-imposed multi-minute/hour wait or retry in a loop.
+                    rate_limited += 1
+                    paused = True
+                    pause_seconds = int(exc.seconds)
+                    state = "PAUSED · TELEGRAM FLOOD WAIT"
+                    detail = (
+                        f"Telegram requires a {pause_seconds}s cooldown. "
+                        "Stopped safely; rerun after the cooldown."
+                    )
+                    record = {
+                        "phone": phone,
+                        "status": "RATE_LIMITED",
+                        "telegram_id": "",
+                        "first_name": "",
+                        "last_name": "",
+                        "username": "",
+                        "detail": detail,
+                    }
 
-                    except Exception as exc:
-                        inconclusive += 1
-                        state = "INCONCLUSIVE"
-                        detail = f"Could not determine status ({type(exc).__name__})."
-                        record = {
-                            "phone": phone,
-                            "status": "INCONCLUSIVE",
-                            "telegram_id": "",
-                            "first_name": "",
-                            "last_name": "",
-                            "username": "",
-                            "detail": detail,
-                        }
-                        break
+                except Exception as exc:
+                    inconclusive += 1
+                    state = "INCONCLUSIVE"
+                    detail = f"Could not determine status ({type(exc).__name__})."
+                    record = {
+                        "phone": phone,
+                        "status": "INCONCLUSIVE",
+                        "telegram_id": "",
+                        "first_name": "",
+                        "last_name": "",
+                        "username": "",
+                        "detail": detail,
+                    }
 
                 results.append(record)
-                # Keep a usable partial report if the user interrupts the run.
                 _write_results(output_path, results)
                 if live_enabled:
                     live.update(_panel(index, total, phone, state, detail,
-                                        matched, inconclusive))
+                                        matched, inconclusive, rate_limited))
 
+                if paused:
+                    break
+
+            processed = len(results)
             if live_enabled:
+                final_state = "PAUSED" if paused else "COMPLETE"
+                final_detail = (
+                    f"Telegram cooldown: {pause_seconds}s. Partial report saved to {output_path}. "
+                    "Unprocessed contacts remain in the database."
+                    if paused
+                    else f"All contacts processed. Results saved to {output_path}."
+                )
                 live.update(_panel(
-                    total, total, "", "COMPLETE",
-                    f"Results saved to {output_path}",
-                    matched, inconclusive,
+                    processed, total, "", final_state, final_detail,
+                    matched, inconclusive, rate_limited,
                 ))
             else:
                 console.print(
-                    f"Checked {total} contacts: {matched} matched, "
-                    f"{inconclusive} inconclusive."
+                    f"Processed {processed}/{total}: {matched} matched, "
+                    f"{inconclusive} inconclusive, {rate_limited} rate limited."
                 )
                 console.print(f"Results saved to {output_path}")
+                if paused:
+                    console.print(
+                        f"Telegram requested a {pause_seconds}s cooldown. "
+                        "Wait for it to expire before rerunning."
+                    )
+
         finally:
             if live_enabled:
                 live.stop()
 
         return {
             "total": total,
+            "processed": len(results),
             "matched": matched,
             "inconclusive": inconclusive,
+            "rate_limited": rate_limited,
+            "paused": paused,
+            "pause_seconds": pause_seconds,
             "output": output_path,
         }
     finally:
@@ -248,6 +278,21 @@ async def _check_contacts(db_path: str, output_path: str) -> dict[str, Any]:
         db.close()
 
 
-def run_check_contacts(db_path: str = "data/telenuker.sqlite3",
-                       output_path: str = "exports/telegram-results.csv") -> dict[str, Any]:
-    return asyncio.run(_check_contacts(db_path, output_path))
+def run_check_contacts(
+    db_path: str = "data/telenuker.sqlite3",
+    output_path: str = "exports/telegram-results.csv",
+) -> dict[str, Any]:
+    try:
+        return asyncio.run(_check_contacts(db_path, output_path))
+    except KeyboardInterrupt:
+        print("\nInterrupted. Any completed results have already been saved.")
+        return {
+            "total": 0,
+            "processed": 0,
+            "matched": 0,
+            "inconclusive": 0,
+            "rate_limited": 0,
+            "paused": True,
+            "pause_seconds": 0,
+            "output": output_path,
+        }
